@@ -26,10 +26,11 @@ const (
 	MatchSHA256   = "sha256"
 )
 
-// FindStoreContextKey is the public context key for store injection
-type FindStoreContextKey string
+// findStoreContextKey is the custom type for context key to avoid collisions
+type findStoreContextKey string
 
-const FindStoreContextKeyValue FindStoreContextKey = "find-store-context-key"
+// FindStoreContextKey is the public context key for store injection
+const FindStoreContextKey = findStoreContextKey("find-store-context-key")
 
 // findCmd represents the find command with enhanced capabilities
 var findCmd = &cobra.Command{
@@ -82,7 +83,7 @@ var (
 	findStrict              bool
 	findProgress            bool
 	findMaxResults          int
-	findServices            string
+	findServices            []string
 	findServiceRegex        string
 	findExcludeServiceRegex string
 
@@ -90,11 +91,10 @@ var (
 	blankService   string = "" // Empty service for listing all services
 	byValue        bool
 	includeSecrets bool = true // Include secret names by default for key searches
-	matches        []store.SecretId
+	// matches        []store.SecretId // Maintained for compatibility but not used
 
 	// Internal state variables
 	valueSearchTerms    []string
-	serviceAllowlist    []string
 	serviceIncludeRegex *regexp.Regexp
 	serviceExcludeRegex *regexp.Regexp
 	progressChan        chan string
@@ -122,7 +122,7 @@ func init() {
 		"Maximum number of results to return (0 for unlimited)")
 
 	// Service scoping flags
-	findCmd.Flags().StringVarP(&findServices, "services", "", "",
+	findCmd.Flags().StringSliceVarP(&findServices, "services", "", []string{},
 		"Comma-separated list of services to search (allowlist)")
 	findCmd.Flags().StringVarP(&findServiceRegex, "service-regex", "", "",
 		"Regular expression to include services")
@@ -188,7 +188,7 @@ func find(cmd *cobra.Command, args []string) error {
 	}
 
 	// Inject store into context for potential future use
-	ctx = context.WithValue(ctx, FindStoreContextKeyValue, secretStore)
+	ctx = context.WithValue(ctx, FindStoreContextKey, secretStore)
 
 	// Perform search
 	var searchResults []store.SecretId
@@ -200,6 +200,9 @@ func find(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("search failed: %w", err)
 	}
+
+	// Maintain compatibility with legacy code that expects matches to be set
+	// matches = searchResults
 
 	// Process and display results
 	return displayResults(searchResults)
@@ -233,13 +236,7 @@ func readStdinTerms() ([]string, error) {
 }
 
 func setupServiceFiltering() error {
-	// Parse service allowlist
-	if findServices != "" {
-		serviceAllowlist = strings.Split(findServices, ",")
-		for i := range serviceAllowlist {
-			serviceAllowlist[i] = strings.TrimSpace(serviceAllowlist[i])
-		}
-	}
+	// findServices is now directly used as []string, no need for separate variable
 
 	// Compile include regex
 	if findServiceRegex != "" {
@@ -377,9 +374,9 @@ func getServicesToSearch(ctx context.Context, secretStore store.Store) ([]string
 	var filteredServices []string
 	for _, service := range allServices {
 		// Check allowlist
-		if len(serviceAllowlist) > 0 {
+		if len(findServices) > 0 {
 			found := false
-			for _, allowed := range serviceAllowlist {
+			for _, allowed := range findServices {
 				if service == allowed {
 					found = true
 					break
