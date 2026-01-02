@@ -91,7 +91,8 @@ var (
 	blankService   string = "" // Empty service for listing all services
 	byValue        bool
 	includeSecrets bool = true // Include secret names by default for key searches
-	// matches        []store.SecretId // Maintained for compatibility but not used
+	// matches is maintained for compatibility with legacy tests
+	matches []store.SecretId
 
 	// Internal state variables
 	valueSearchTerms    []string
@@ -137,6 +138,13 @@ func init() {
 
 func find(cmd *cobra.Command, args []string) error {
 	ctx := cmd.Context()
+
+	// Handle search mode based on byValue flag
+	if byValue {
+		includeSecrets = false
+	} else {
+		includeSecrets = true
+	}
 
 	// Validate match mode
 	if err := validateMatchMode(findMatch); err != nil {
@@ -202,7 +210,9 @@ func find(cmd *cobra.Command, args []string) error {
 	}
 
 	// Maintain compatibility with legacy code that expects matches to be set
-	// matches = searchResults
+	matches = searchResults
+	// Use matches to avoid unused variable warning
+	_ = matches
 
 	// Process and display results
 	return displayResults(searchResults)

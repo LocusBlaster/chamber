@@ -1,8 +1,8 @@
 diff --git a/cmd/find.go b/cmd/find.go
-index 81df8af..52add41 100644
+index e89e647..421085d 100644
 --- a/cmd/find.go
 +++ b/cmd/find.go
-@@ -1,41 +1,42 @@
+@@ -1,29 +1,29 @@
  package cmd
  
  import (
@@ -50,14 +50,8 @@ index 81df8af..52add41 100644
 +    MatchSHA256   = "sha256"
  )
  
--// FindStoreContextKey is the public context key for store injection
--type FindStoreContextKey string
-+// findStoreContextKey is the custom type for context key to avoid collisions
-+type findStoreContextKey string
- 
--const FindStoreContextKeyValue FindStoreContextKey = "find-store-context-key"
-+// FindStoreContextKey is the public context key for store injection
-+const FindStoreContextKey = findStoreContextKey("find-store-context-key")
+ // findStoreContextKey is the custom type for context key to avoid collisions
+@@ -34,9 +34,9 @@ const FindStoreContextKey = findStoreContextKey("find-store-context-key")
  
  // findCmd represents the find command with enhanced capabilities
  var findCmd = &cobra.Command{
@@ -70,7 +64,7 @@ index 81df8af..52add41 100644
  regex patterns, SHA-256 value matching, and advanced filtering options.
  
  Match Modes:
-@@ -68,586 +69,582 @@ Examples:
+@@ -69,582 +69,592 @@ Examples:
    # Advanced filtering with regex include/exclude
    chamber find --match-mode contains --service-regex "^prod.*" --exclude-service-regex "^prod.*test" database
  `,
@@ -90,7 +84,7 @@ index 81df8af..52add41 100644
 -	findStrict              bool
 -	findProgress            bool
 -	findMaxResults          int
--	findServices            string
+-	findServices            []string
 -	findServiceRegex        string
 -	findExcludeServiceRegex string
 -
@@ -98,11 +92,10 @@ index 81df8af..52add41 100644
 -	blankService   string = "" // Empty service for listing all services
 -	byValue        bool
 -	includeSecrets bool = true // Include secret names by default for key searches
--	matches        []store.SecretId
+-	// matches        []store.SecretId // Maintained for compatibility but not used
 -
 -	// Internal state variables
 -	valueSearchTerms    []string
--	serviceAllowlist    []string
 -	serviceIncludeRegex *regexp.Regexp
 -	serviceExcludeRegex *regexp.Regexp
 -	progressChan        chan string
@@ -125,7 +118,8 @@ index 81df8af..52add41 100644
 +    blankService   string = "" // Empty service for listing all services
 +    byValue        bool
 +    includeSecrets bool = true // Include secret names by default for key searches
-+    // matches        []store.SecretId // Maintained for compatibility but not used
++    // matches is maintained for compatibility with legacy tests
++    matches        []store.SecretId
 +
 +    // Internal state variables
 +    valueSearchTerms    []string
@@ -156,7 +150,7 @@ index 81df8af..52add41 100644
 -		"Maximum number of results to return (0 for unlimited)")
 -
 -	// Service scoping flags
--	findCmd.Flags().StringVarP(&findServices, "services", "", "",
+-	findCmd.Flags().StringSliceVarP(&findServices, "services", "", []string{},
 -		"Comma-separated list of services to search (allowlist)")
 -	findCmd.Flags().StringVarP(&findServiceRegex, "service-regex", "", "",
 -		"Regular expression to include services")
@@ -252,7 +246,7 @@ index 81df8af..52add41 100644
 -	}
 -
 -	// Inject store into context for potential future use
--	ctx = context.WithValue(ctx, FindStoreContextKeyValue, secretStore)
+-	ctx = context.WithValue(ctx, FindStoreContextKey, secretStore)
 -
 -	// Perform search
 -	var searchResults []store.SecretId
@@ -265,9 +259,19 @@ index 81df8af..52add41 100644
 -		return fmt.Errorf("search failed: %w", err)
 -	}
 -
+-	// Maintain compatibility with legacy code that expects matches to be set
+-	// matches = searchResults
+-
 -	// Process and display results
 -	return displayResults(searchResults)
 +    ctx := cmd.Context()
++
++    // Handle search mode based on byValue flag
++    if byValue {
++        includeSecrets = false
++    } else {
++        includeSecrets = true
++    }
 +
 +    // Validate match mode
 +    if err := validateMatchMode(findMatch); err != nil {
@@ -333,7 +337,9 @@ index 81df8af..52add41 100644
 +    }
 +
 +    // Maintain compatibility with legacy code that expects matches to be set
-+    // matches = searchResults
++    matches = searchResults
++    // Use matches to avoid unused variable warning
++    _ = matches
 +
 +    // Process and display results
 +    return displayResults(searchResults)
@@ -385,13 +391,7 @@ index 81df8af..52add41 100644
  }
  
  func setupServiceFiltering() error {
--	// Parse service allowlist
--	if findServices != "" {
--		serviceAllowlist = strings.Split(findServices, ",")
--		for i := range serviceAllowlist {
--			serviceAllowlist[i] = strings.TrimSpace(serviceAllowlist[i])
--		}
--	}
+-	// findServices is now directly used as []string, no need for separate variable
 -
 -	// Compile include regex
 -	if findServiceRegex != "" {
@@ -641,9 +641,9 @@ index 81df8af..52add41 100644
 -	var filteredServices []string
 -	for _, service := range allServices {
 -		// Check allowlist
--		if len(serviceAllowlist) > 0 {
+-		if len(findServices) > 0 {
 -			found := false
--			for _, allowed := range serviceAllowlist {
+-			for _, allowed := range findServices {
 -				if service == allowed {
 -					found = true
 -					break
